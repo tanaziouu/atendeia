@@ -1,0 +1,411 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MANAGER
+  ATTENDANT
+  FINANCE
+  VIEWER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum CompanyStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+enum ClientStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  OUT_OF_STOCK
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REFUNDED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  PIX
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  OTHER
+}
+
+enum ConversationStatus {
+  OPEN
+  WAITING
+  HUMAN_SERVICE
+  CLOSED
+  ARCHIVED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageSender {
+  CLIENT
+  AI
+  ATTENDANT
+  SYSTEM
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  LOCATION
+  CONTACT
+  STICKER
+}
+
+enum WhatsAppProvider {
+  META_CLOUD
+  EVOLUTION_API
+  BAILEYS
+}
+
+enum IntegrationStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  ERROR
+}
+
+model Profile {
+  id          String       @id @db.Uuid
+  email       String       @unique
+  name        String?
+  phone       String?
+  avatarUrl   String?
+  active      Boolean      @default(true)
+  memberships Membership[]
+  auditLogs   AuditLog[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("profiles")
+}
+
+model Company {
+  id                   String                @id @default(uuid()) @db.Uuid
+  name                 String
+  slug                 String                @unique
+  document             String?
+  email                String?
+  phone                String?
+  logoUrl              String?
+  timezone             String                @default("America/Sao_Paulo")
+  currency             String                @default("BRL")
+  status               CompanyStatus         @default(TRIAL)
+  trialEndsAt          DateTime?
+  memberships          Membership[]
+  clients              Client[]
+  categories           Category[]
+  products             Product[]
+  orders               Order[]
+  conversations        Conversation[]
+  whatsappIntegrations WhatsAppIntegration[]
+  aiSetting            AiSetting?
+  pixReceivers         PixReceiver[]
+  payments             Payment[]
+  auditLogs            AuditLog[]
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@map("companies")
+}
+
+model Membership {
+  id        String           @id @default(uuid()) @db.Uuid
+  companyId String           @db.Uuid
+  userId    String           @db.Uuid
+  role      MembershipRole   @default(ATTENDANT)
+  status    MembershipStatus @default(ACTIVE)
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user      Profile          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([companyId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Client {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @db.Uuid
+  name           String
+  phone          String
+  email          String?
+  document       String?
+  address        Json?
+  notes          String?        @db.Text
+  tags           String[]
+  status         ClientStatus   @default(ACTIVE)
+  totalSpent     Decimal        @default(0) @db.Decimal(12, 2)
+  lastPurchaseAt DateTime?
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  orders         Order[]
+  conversations  Conversation[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([companyId, phone])
+  @@index([companyId, name])
+  @@map("clients")
+}
+
+model Category {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  slug      String
+  active    Boolean   @default(true)
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([companyId, slug])
+  @@map("categories")
+}
+
+model Product {
+  id          String        @id @default(uuid()) @db.Uuid
+  companyId   String        @db.Uuid
+  categoryId  String?       @db.Uuid
+  name        String
+  description String?       @db.Text
+  sku         String?
+  price       Decimal       @db.Decimal(12, 2)
+  costPrice   Decimal?      @db.Decimal(12, 2)
+  stock       Int           @default(0)
+  imageUrl    String?
+  status      ProductStatus @default(ACTIVE)
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category    Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems  OrderItem[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([companyId, sku])
+  @@index([companyId, name])
+  @@map("products")
+}
+
+model Order {
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  clientId        String?     @db.Uuid
+  code            String
+  status          OrderStatus @default(NEW)
+  subtotal        Decimal     @default(0) @db.Decimal(12, 2)
+  discount        Decimal     @default(0) @db.Decimal(12, 2)
+  deliveryFee     Decimal     @default(0) @db.Decimal(12, 2)
+  total           Decimal     @default(0) @db.Decimal(12, 2)
+  notes           String?     @db.Text
+  deliveryAddress Json?
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items           OrderItem[]
+  payments        Payment[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  orderId   String   @db.Uuid
+  productId String?  @db.Uuid
+  name      String
+  quantity  Int
+  unitPrice Decimal  @db.Decimal(12, 2)
+  total     Decimal  @db.Decimal(12, 2)
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Conversation {
+  id             String             @id @default(uuid()) @db.Uuid
+  companyId      String             @db.Uuid
+  clientId       String?            @db.Uuid
+  whatsappChatId String?
+  status         ConversationStatus @default(OPEN)
+  favorite       Boolean            @default(false)
+  unreadCount    Int                @default(0)
+  assignedUserId String?            @db.Uuid
+  lastMessageAt  DateTime?
+  company        Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client         Client?            @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  messages       Message[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([companyId, status])
+  @@index([companyId, lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String           @id @default(uuid()) @db.Uuid
+  conversationId String           @db.Uuid
+  externalId     String?
+  direction      MessageDirection
+  sender         MessageSender
+  type           MessageType      @default(TEXT)
+  content        String?          @db.Text
+  mediaUrl       String?
+  metadata       Json?
+  readAt         DateTime?
+  deliveredAt    DateTime?
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model WhatsAppIntegration {
+  id            String            @id @default(uuid()) @db.Uuid
+  companyId     String            @db.Uuid
+  provider      WhatsAppProvider
+  status        IntegrationStatus @default(DISCONNECTED)
+  instanceName  String?
+  phoneNumber   String?
+  phoneNumberId String?
+  businessId    String?
+  accessToken   String?           @db.Text
+  apiUrl        String?
+  apiKey        String?           @db.Text
+  webhookSecret String?           @db.Text
+  connectedAt   DateTime?
+  lastError     String?           @db.Text
+  company       Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([companyId, provider])
+  @@map("whatsapp_integrations")
+}
+
+model AiSetting {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @unique @db.Uuid
+  enabled      Boolean  @default(false)
+  model        String   @default("gpt-4.1-mini")
+  systemPrompt String?  @db.Text
+  tone         String   @default("profissional")
+  temperature  Float    @default(0.4)
+  enableUpsell Boolean  @default(true)
+  humanHandoff Boolean  @default(true)
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("ai_settings")
+}
+
+model PixReceiver {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  holderName String
+  bankName   String?
+  keyType    String
+  pixKey     String
+  active     Boolean  @default(true)
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([companyId])
+  @@map("pix_receivers")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  orderId         String?       @db.Uuid
+  externalId      String?
+  method          PaymentMethod @default(PIX)
+  status          PaymentStatus @default(PENDING)
+  amount          Decimal       @db.Decimal(12, 2)
+  qrCode          String?       @db.Text
+  copyPasteCode   String?       @db.Text
+  expiresAt       DateTime?
+  paidAt          DateTime?
+  providerPayload Json?
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order           Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([companyId, status])
+  @@map("payments")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  oldData   Json?
+  newData   Json?
+  ipAddress String?
+  userAgent String?
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user      Profile? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@map("audit_logs")
+}
